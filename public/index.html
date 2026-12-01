@@ -1,0 +1,1175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TLV Exam Calendar</title>
+<meta name="description" content="Plan ESP and OSP exam tasks across a multi-week timetable, with breaks, reading time, extra time and presentation days." />
+<style>
+:root {
+  --bg: #f3f4f7;
+  --card: #ffffff;
+  --ink: #18212f;
+  --muted: #667085;
+  --line: #e3e6ec;
+  --line-soft: #eef0f4;
+  --accent: #2f5bd3;
+  --accent-soft: #e8eefc;
+  --warn-bg: #fff6e8;
+  --warn-ink: #8a4b00;
+  --bad: #c2332b;
+  --late: #e8740c;
+  --off: #f6f7f9;
+  --radius: 12px;
+  --track-h: 560px;
+  --t0: #3b6fd8;
+  --t1: #12937f;
+  --t2: #7a5af5;
+  --t3: #d0487f;
+  --t4: #4f8f2f;
+  --t5: #1b8bb0;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3 { margin: 0; }
+
+/* Top bar */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 24px; background: var(--card); border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 20;
+}
+.topbar h1 { font-size: 18px; letter-spacing: -0.01em; }
+.meta { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn {
+  border: 1px solid var(--line); background: var(--card); border-radius: 8px;
+  padding: 7px 12px; font-weight: 600; font-size: 13px;
+}
+.btn:hover { border-color: #c9ced8; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { background: #274dba; }
+.link { border: 0; background: none; padding: 0; color: var(--accent); font-size: 12px; font-weight: 600; }
+.link.danger { color: var(--bad); }
+
+/* Layout */
+.layout {
+  display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 20px;
+  padding: 20px 24px 40px; align-items: start;
+}
+.sidebar { display: grid; gap: 14px; position: sticky; top: 76px; max-height: calc(100vh - 92px); overflow-y: auto; padding-bottom: 4px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+#weeks-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 10px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; }
+.field { display: grid; gap: 5px; margin-bottom: 12px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.field:last-child { margin-bottom: 0; }
+.row2 { display: grid; grid-template-columns: 1fr 90px; gap: 10px; }
+input[type="date"], input[type="time"], input[type="text"], input[type="number"], select {
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: #fff; min-width: 0; width: 100%;
+  color: var(--ink); font-weight: 500;
+}
+input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input:disabled { background: var(--off); color: #a0a7b4; }
+.hint { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--off); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 3px; }
+.seg button { border: 0; background: none; border-radius: 6px; padding: 5px 8px; font-weight: 600; font-size: 13px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.12); }
+
+/* Weekly hours */
+.weekly-row { display: grid; grid-template-columns: 74px 1fr 1fr; gap: 6px; align-items: center; margin-bottom: 6px; }
+.weekly-row label { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+.weekly-row input[type="time"] { padding: 4px 6px; font-size: 13px; }
+.weekly-row.bad input[type="time"] { border-color: var(--bad); }
+
+/* Tasks */
+.task-row { display: grid; grid-template-columns: 10px 1fr 64px 58px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.task-row input { padding: 4px 6px; font-size: 13px; }
+.task-head { display: grid; grid-template-columns: 10px 1fr 64px 58px; gap: 6px; font-size: 11px; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+.task-head span:nth-child(3), .task-head span:nth-child(4) { text-align: right; }
+.swatch { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.extra-val { text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Marked days */
+.marked { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.marked li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.marked li.out { color: #a0a7b4; }
+.marked .x { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; padding: 0 4px; }
+.tag { font-size: 11px; font-weight: 700; border-radius: 5px; padding: 1px 6px; }
+.tag.closed { background: #eceef2; color: #4a5263; }
+.tag.pres { background: #1f2937; color: #fff; }
+
+/* Overview */
+.overview { padding: 0; overflow: hidden; }
+.overview-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.overview-table th, .overview-table td { padding: 8px 14px; text-align: left; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.overview-table thead th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: #fafbfc; }
+.overview-table tfoot td { font-weight: 700; border-bottom: 0; background: #fafbfc; }
+.task-cell { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.dur { font-variant-numeric: tabular-nums; font-weight: 600; margin-right: 10px; }
+.range { color: var(--muted); }
+.bad-text { color: var(--bad); font-weight: 600; display: block; }
+.overview-note { padding: 10px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line-soft); }
+
+.warnings { background: var(--warn-bg); border-color: #f3dcb5; color: var(--warn-ink); }
+.warnings ul { margin: 0; padding-left: 18px; }
+.warnings li + li { margin-top: 3px; }
+
+/* Weeks */
+.week { padding: 14px 14px 16px; }
+.week-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.week-head h2 { font-size: 15px; color: var(--ink); text-transform: none; letter-spacing: 0; margin: 0; }
+.week-head span { color: var(--muted); font-size: 13px; }
+.week-scroll { overflow-x: auto; }
+.week-grid { display: grid; grid-template-rows: auto auto var(--track-h); column-gap: 6px; }
+.axis, .day { display: grid; grid-row: 1 / span 3; grid-template-rows: subgrid; min-width: 0; }
+.axis-track { position: relative; }
+.axis-track span { position: absolute; right: 4px; transform: translateY(-50%); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.day-head { padding: 6px 2px 8px; display: grid; gap: 6px; align-content: start; }
+.day-title { display: flex; gap: 6px; align-items: baseline; font-size: 13px; white-space: nowrap; }
+.day-title b { font-weight: 700; }
+.day-title span { color: var(--muted); }
+.day-tools { display: flex; gap: 4px; flex-wrap: wrap; }
+.tog { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.tog:hover { border-color: #c9ced8; color: var(--ink); }
+.tog.on { background: #4a5263; border-color: #4a5263; color: #fff; }
+.tog.pres.on { background: #1f2937; border-color: #1f2937; }
+.not-in { font-size: 11px; color: var(--muted); font-weight: 600; }
+.lane-labels { display: flex; gap: 3px; padding-bottom: 4px; }
+.lane-labels span { flex: 1; text-align: center; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+
+.track { position: relative; border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }
+.track.off { background: repeating-linear-gradient(135deg, var(--off) 0 8px, #eff1f4 8px 16px); }
+.gl { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line-soft); }
+.gl.hr { border-top: 1px solid var(--line-soft); }
+.shade { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(135deg, #f7f8fa 0 6px, #f1f2f5 6px 12px); }
+.brk { position: absolute; left: 0; right: 0; background: #f2f4f7; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); font-weight: 600; overflow: hidden; }
+.off-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); font-weight: 600; writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: 0.08em; text-transform: uppercase; }
+.lanes { position: absolute; inset: 0; display: flex; gap: 3px; padding: 0 3px; }
+.lane { position: relative; flex: 1; min-width: 0; }
+.lane + .lane::before { content: ""; position: absolute; left: -2px; top: 0; bottom: 0; border-left: 1px dashed var(--line); }
+
+.block {
+  position: absolute; left: 0; right: 0; border-radius: 5px; padding: 3px 5px; overflow: hidden;
+  background: color-mix(in srgb, var(--c) 14%, #fff); border-left: 3px solid var(--c);
+  display: flex; flex-direction: column; gap: 0; font-size: 11px; line-height: 1.25;
+}
+.block .bn { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: color-mix(in srgb, var(--c) 70%, #000); }
+.block .bt { color: #4a5263; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.block.tiny { padding-top: 1px; padding-bottom: 1px; }
+.block.tiny .bt { display: none; }
+.block.reading { --c: #8a93a6; }
+.block.pres { --c: #1f2937; background: repeating-linear-gradient(135deg, #e7e9ee 0 6px, #dfe2e8 6px 12px); justify-content: center; align-items: center; text-align: center; }
+.block.late { background: color-mix(in srgb, var(--late) 16%, #fff); border-left-color: var(--late); }
+.block.late .bn { color: #9a4a05; }
+.late-x { position: absolute; top: 1px; right: 2px; border: 0; background: none; color: #9a4a05; font-size: 14px; line-height: 1; padding: 0 2px; }
+
+.t0 { --c: var(--t0); } .t1 { --c: var(--t1); } .t2 { --c: var(--t2); }
+.t3 { --c: var(--t3); } .t4 { --c: var(--t4); } .t5 { --c: var(--t5); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); padding: 10px 14px; border-top: 1px solid var(--line-soft); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+
+.print-only { display: none; }
+
+@media (max-width: 960px) {
+  .layout { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .sidebar { position: static; max-height: none; overflow: visible; }
+  .topbar { position: static; padding: 12px 16px; flex-wrap: wrap; }
+  .overview-table th, .overview-table td { padding: 8px 10px; }
+}
+
+@media print {
+  @page { size: A4 landscape; margin: 9mm; }
+  :root { --track-h: 140mm; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { background: #fff; font-size: 11px; }
+  .topbar { position: static; padding: 0 0 8px; border: 0; }
+  .actions, .sidebar, .day-tools .tog:not(.on), .late-x, .warnings { display: none !important; }
+  .layout { display: block; padding: 0; }
+  main { display: block; }
+  .card { border: 0; padding: 0; }
+  .overview { break-after: page; border: 1px solid var(--line); }
+  .week { break-after: page; break-inside: avoid; }
+  .week:last-child { break-after: auto; }
+  .week-scroll { overflow: visible; }
+  .week-grid { min-width: 0 !important; }
+  .tog.on { padding: 0 5px; }
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>TLV Exam Calendar</h1>
+    <div class="meta" id="meta"></div>
+  </div>
+  <div class="actions">
+    <button class="btn" type="button" id="print-btn">Print calendar</button>
+    <button class="btn primary" type="button" id="download-btn">Download Word schedule</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <section class="card">
+      <div class="field">Exam
+        <div class="seg" id="exam-seg">
+          <button type="button" data-value="ESP">ESP</button>
+          <button type="button" data-value="OSP">OSP</button>
+        </div>
+      </div>
+      <div class="field">Show
+        <div class="seg" id="view-seg">
+          <button type="button" data-value="standard">Standard</button>
+          <button type="button" data-value="extra">Extra</button>
+          <button type="button" data-value="both">Both</button>
+        </div>
+      </div>
+      <div class="row2">
+        <label class="field">First Monday
+          <input type="date" id="week-start" />
+        </label>
+        <label class="field">Weeks
+          <select id="weeks"></select>
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Weekly hours</h2>
+      <div id="weekly"></div>
+      <p class="hint">Repeats every week. Break 11:10 to 11:25 and lunch 13:35 to 14:15 are always kept free.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Tasks</h2><button class="link" type="button" id="reset-tasks">Reset times</button></div>
+      <div class="task-head"><span></span><span>Name</span><span>Hours</span><span>Extra</span></div>
+      <div id="tasks"></div>
+      <p class="hint">Extra time adds 25%, except the parts of a task that do not extend.</p>
+    </section>
+
+    <section class="card">
+      <h2>Closed and presentation days</h2>
+      <ul class="marked" id="marked"></ul>
+      <p class="hint" id="marked-hint">Use the Closed and Pres. buttons on each day in the calendar.</p>
+    </section>
+
+    <button class="link danger" type="button" id="reset-all">Reset everything</button>
+  </aside>
+
+  <main>
+    <section class="card overview" id="overview"></section>
+    <section class="card warnings" id="warnings" hidden></section>
+    <div id="weeks-stack"></div>
+  </main>
+</div>
+
+<script>
+"use strict";
+
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+const DAY_START = toMin("09:00");
+const DAY_END = toMin("16:30");
+const BUFFER_MINUTES = 10;
+const READING_MINUTES = 30;
+const LATE_STAY_MAX = 60;
+const BREAKS = [
+  { start: toMin("11:10"), end: toMin("11:25"), label: "Break" },
+  { start: toMin("13:35"), end: toMin("14:15"), label: "Lunch" },
+];
+const EXAMS = {
+  ESP: {
+    tasks: ["Task 1.1", "Task 1.2", "Task 1.3", "Task 1.4", "Task 2.1", "Task 2.2"],
+    minutes: [480, 210, 240, 210, 150, 210],
+    exempt: [0, 0, 0, 30, 30, 0],
+    presentationAfter: 3,
+    presentationMinutes: 30,
+  },
+  OSP: {
+    tasks: ["Task 1", "Task 2", "Task 3", "Task 4", "Task 5", "Task 6"],
+    minutes: [480, 360, 360, 180, 180, 360],
+    exempt: [0, 0, 15, 0, 0, 0],
+    presentationAfter: 2,
+    presentationMinutes: 15,
+  },
+};
+const VIEWS = ["standard", "extra", "both"];
+const STORE_KEY = "tlv-exam-planner-v2";
+
+const $ = (sel) => document.querySelector(sel);
+const els = {
+  meta: $("#meta"),
+  examSeg: $("#exam-seg"),
+  viewSeg: $("#view-seg"),
+  weekStart: $("#week-start"),
+  weeks: $("#weeks"),
+  weekly: $("#weekly"),
+  tasks: $("#tasks"),
+  marked: $("#marked"),
+  markedHint: $("#marked-hint"),
+  overview: $("#overview"),
+  warnings: $("#warnings"),
+  weeksStack: $("#weeks-stack"),
+};
+
+let state = loadState() || defaultState();
+let lastRun = null;
+
+/* ---------- State ---------- */
+
+function defaultState() {
+  return {
+    exam: "ESP",
+    view: "both",
+    weekStart: currentMonday(),
+    weeks: 4,
+    weekly: DAYS.map(() => ({ on: true, start: "09:00", end: "16:30" })),
+    tasks: { ESP: defaultTasks("ESP"), OSP: defaultTasks("OSP") },
+    closed: [],
+    presentations: [],
+    blockedLate: [],
+  };
+}
+
+function defaultTasks(exam) {
+  return EXAMS[exam].tasks.map((name, i) => ({ name, minutes: EXAMS[exam].minutes[i] }));
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    const s = defaultState();
+    if (EXAMS[d.exam]) s.exam = d.exam;
+    if (VIEWS.includes(d.view)) s.view = d.view;
+    if (isIsoDate(d.weekStart)) s.weekStart = toMonday(d.weekStart);
+    if (Number.isInteger(d.weeks) && d.weeks >= 1 && d.weeks <= 8) s.weeks = d.weeks;
+    if (Array.isArray(d.weekly) && d.weekly.length === DAYS.length) {
+      s.weekly = d.weekly.map((w, i) => ({
+        on: typeof w.on === "boolean" ? w.on : true,
+        start: isTime(w.start) ? w.start : s.weekly[i].start,
+        end: isTime(w.end) ? w.end : s.weekly[i].end,
+      }));
+    }
+    for (const exam of Object.keys(EXAMS)) {
+      const list = d.tasks && d.tasks[exam];
+      if (Array.isArray(list) && list.length === EXAMS[exam].tasks.length) {
+        s.tasks[exam] = list.map((t, i) => ({
+          name: typeof t.name === "string" ? t.name : EXAMS[exam].tasks[i],
+          minutes: Number.isFinite(t.minutes) && t.minutes >= 0 ? Math.round(t.minutes) : EXAMS[exam].minutes[i],
+        }));
+      }
+    }
+    s.closed = Array.isArray(d.closed) ? d.closed.filter(isIsoDate) : [];
+    s.presentations = Array.isArray(d.presentations) ? d.presentations.filter(isIsoDate) : [];
+    s.blockedLate = Array.isArray(d.blockedLate) ? d.blockedLate.filter((k) => typeof k === "string") : [];
+    return s;
+  } catch {
+    return null;
+  }
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  } catch {
+    /* storage unavailable: app still works for this visit */
+  }
+}
+
+/* ---------- Days and tasks ---------- */
+
+function buildDays() {
+  const closed = new Set(state.closed);
+  const pres = new Set(state.presentations);
+  const days = [];
+  for (let i = 0; i < state.weeks * DAYS.length; i += 1) {
+    const weekday = i % DAYS.length;
+    const w = state.weekly[weekday];
+    const date = addPlannerDays(state.weekStart, i);
+    const startMinutes = toMin(w.start);
+    const endMinutes = toMin(w.end);
+    const hoursOk = endMinutes > startMinutes;
+    const isClosed = closed.has(date);
+    days.push({
+      index: i,
+      weekIndex: Math.floor(i / DAYS.length),
+      weekday,
+      name: DAYS[weekday],
+      date,
+      weeklyOn: w.on,
+      hoursOk,
+      isClosed,
+      isPresentation: pres.has(date),
+      enabled: w.on && hoursOk && !isClosed,
+      startMinutes,
+      endMinutes,
+    });
+  }
+  return days;
+}
+
+function extraMinutes(minutes, exempt) {
+  const extendable = Math.max(0, minutes - (exempt || 0));
+  return Math.round(extendable * 1.25 + Math.min(minutes, exempt || 0));
+}
+
+function scenarioTasks(timing) {
+  const exam = EXAMS[state.exam];
+  return state.tasks[state.exam].map((t, i) => ({
+    index: i,
+    name: t.name.trim() || `Task ${i + 1}`,
+    minutes: timing === "extra" ? extraMinutes(t.minutes, exam.exempt[i]) : t.minutes,
+  }));
+}
+
+function readingMinutes(timing) {
+  return timing === "extra" ? Math.round(READING_MINUTES * 1.25) : READING_MINUTES;
+}
+
+function timingsForView() {
+  return state.view === "both" ? ["standard", "extra"] : [state.view];
+}
+
+/* ---------- Scheduling ---------- */
+
+function buildContext(days, timing) {
+  const first = days.find((d) => d.enabled);
+  const ctx = {
+    timing,
+    days,
+    tasks: scenarioTasks(timing),
+    firstIndex: first ? first.index : -1,
+    reading: [],
+    introUntil: null,
+    placements: [],
+    presentations: [],
+  };
+  ctx.reading = readingBlocks(ctx);
+  if (ctx.reading.length) {
+    ctx.introUntil = Math.max(BREAKS[0].end, ...ctx.reading.map((r) => r.end));
+  }
+  return ctx;
+}
+
+function readingBlocks(ctx) {
+  if (ctx.firstIndex < 0) return [];
+  const day = ctx.days[ctx.firstIndex];
+  let remaining = readingMinutes(ctx.timing);
+  const out = [];
+  for (const seg of baseSegments(day, true)) {
+    if (remaining <= 0) break;
+    const used = Math.min(seg.end - seg.start, remaining);
+    out.push({ kind: "reading", dayIndex: day.index, start: seg.start, end: seg.start + used });
+    remaining -= used;
+  }
+  return out;
+}
+
+function baseSegments(day, skipFirstBreakBuffer) {
+  let segs = [{ start: day.startMinutes, end: day.endMinutes }];
+  BREAKS.forEach((b) => {
+    segs = segs.flatMap((s) => subtractSegment(s, b));
+  });
+  return segs
+    .map((s) => {
+      const needsBuffer = s.start === day.startMinutes || !(skipFirstBreakBuffer && s.start === BREAKS[0].end);
+      return { start: needsBuffer ? Math.min(s.end, s.start + BUFFER_MINUTES) : s.start, end: s.end };
+    })
+    .filter((s) => s.end > s.start);
+}
+
+function workingSegments(day, ctx) {
+  if (!day.enabled) return [];
+  const isFirst = day.index === ctx.firstIndex;
+  let segs = baseSegments(day, isFirst);
+  if (isFirst && ctx.introUntil !== null) {
+    segs = segs.map((s) => ({ start: Math.max(s.start, ctx.introUntil), end: s.end })).filter((s) => s.end > s.start);
+  }
+  return segs;
+}
+
+function presentationBlocks(ctx) {
+  const last = lastDayOf(ctx.placements, EXAMS[state.exam].presentationAfter);
+  if (last < 0) return [];
+  return ctx.days
+    .filter((d) => d.isPresentation && d.enabled && d.index > last)
+    .map((d) => ({ kind: "presentation", dayIndex: d.index, start: d.startMinutes, end: d.endMinutes }));
+}
+
+function freeSegments(day, ctx) {
+  const busy = [...ctx.reading, ...presentationBlocks(ctx), ...ctx.placements]
+    .filter((p) => p.dayIndex === day.index)
+    .sort((a, b) => a.start - b.start);
+  return subtractBusy(workingSegments(day, ctx), busy);
+}
+
+function lateKey(timing, taskIndex, date) {
+  return `${timing}:${taskIndex}:${date}`;
+}
+
+function canLateStay(ctx, day, taskIndex, remaining) {
+  if (ctx.timing !== "extra") return false;
+  if (remaining <= 0 || remaining > LATE_STAY_MAX) return false;
+  if (day.endMinutes >= DAY_END) return false;
+  if (state.blockedLate.includes(lateKey(ctx.timing, taskIndex, day.date))) return false;
+  return ctx.placements.some((p) => p.taskIndex === taskIndex && p.dayIndex === day.index);
+}
+
+function lateSegments(ctx, day) {
+  const extended = { ...day, endMinutes: DAY_END };
+  const segs = workingSegments(extended, ctx)
+    .map((s) => ({ start: Math.max(s.start, day.endMinutes), end: s.end }))
+    .filter((s) => s.end > s.start);
+  const busy = ctx.placements.filter((p) => p.dayIndex === day.index).sort((a, b) => a.start - b.start);
+  return subtractBusy(segs, busy);
+}
+
+function placeTask(ctx, taskIndex, startDay) {
+  const task = ctx.tasks[taskIndex];
+  let remaining = task.minutes;
+  if (remaining <= 0) return 0;
+
+  for (let i = startDay; i < ctx.days.length && remaining > 0; i += 1) {
+    const day = ctx.days[i];
+    if (!day.enabled) continue;
+
+    for (const seg of freeSegments(day, ctx)) {
+      if (remaining <= 0) break;
+      const used = Math.min(seg.end - seg.start, remaining);
+      ctx.placements.push({ taskIndex, dayIndex: i, start: seg.start, end: seg.start + used });
+      remaining -= used;
+    }
+
+    if (canLateStay(ctx, day, taskIndex, remaining)) {
+      const late = lateSegments(ctx, day);
+      const capacity = late.reduce((t, s) => t + (s.end - s.start), 0);
+      if (capacity >= remaining) {
+        for (const seg of late) {
+          if (remaining <= 0) break;
+          const used = Math.min(seg.end - seg.start, remaining);
+          ctx.placements.push({ taskIndex, dayIndex: i, start: seg.start, end: seg.start + used, late: true });
+          remaining -= used;
+        }
+      }
+    }
+  }
+  return remaining;
+}
+
+/* Each task starts on a later day than the previous task finished.
+   With both groups shown, the next task waits until both groups have finished. */
+function scheduleAll(days) {
+  const ctxs = timingsForView().map((t) => buildContext(days, t));
+  let nextDay = 0;
+  const taskCount = ctxs[0].tasks.length;
+
+  for (let ti = 0; ti < taskCount; ti += 1) {
+    if (ctxs.every((c) => c.tasks[ti].minutes <= 0)) continue;
+    const leftovers = ctxs.map((c) => placeTask(c, ti, nextDay));
+    const last = Math.max(...ctxs.map((c) => lastDayOf(c.placements, ti)));
+    if (last >= 0) nextDay = last + 1;
+    if (leftovers.some((r) => r > 0)) break;
+  }
+
+  ctxs.forEach((c) => {
+    c.presentations = presentationBlocks(c);
+  });
+  return ctxs;
+}
+
+function lastDayOf(placements, taskIndex) {
+  let last = -1;
+  for (const p of placements) if (p.taskIndex === taskIndex && p.dayIndex > last) last = p.dayIndex;
+  return last;
+}
+
+function firstDayOf(placements, taskIndex) {
+  let first = Infinity;
+  for (const p of placements) if (p.taskIndex === taskIndex && p.dayIndex < first) first = p.dayIndex;
+  return first === Infinity ? -1 : first;
+}
+
+function placedMinutes(placements, taskIndex) {
+  return placements.filter((p) => p.taskIndex === taskIndex).reduce((t, p) => t + (p.end - p.start), 0);
+}
+
+function subtractSegment(seg, blocked) {
+  if (blocked.end <= seg.start || blocked.start >= seg.end) return [seg];
+  const out = [];
+  if (blocked.start > seg.start) out.push({ start: seg.start, end: blocked.start });
+  if (blocked.end < seg.end) out.push({ start: blocked.end, end: seg.end });
+  return out;
+}
+
+function subtractBusy(segments, busy) {
+  const out = [];
+  for (const seg of segments) {
+    let cursor = seg.start;
+    for (const b of busy) {
+      if (b.end <= seg.start || b.start >= seg.end) continue;
+      if (b.start > cursor) out.push({ start: cursor, end: b.start });
+      cursor = Math.max(cursor, Math.min(b.end, seg.end));
+    }
+    if (cursor < seg.end) out.push({ start: cursor, end: seg.end });
+  }
+  return out.filter((s) => s.end > s.start);
+}
+
+/* ---------- Render ---------- */
+
+function render() {
+  saveState();
+  const days = buildDays();
+  const ctxs = scheduleAll(days);
+  lastRun = { days, ctxs };
+  renderMeta();
+  renderOverview(ctxs, days);
+  renderWarnings(ctxs, days);
+  renderWeeks(ctxs, days);
+  renderMarked(days);
+}
+
+function viewLabel() {
+  return { standard: "Standard timing", extra: "Extra timing", both: "Standard and extra" }[state.view];
+}
+
+function renderMeta() {
+  els.meta.textContent = `${state.exam} · ${viewLabel()} · from ${fmtLong(state.weekStart)} · ${state.weeks} weeks`;
+}
+
+function renderSidebar() {
+  setSeg(els.examSeg, state.exam);
+  setSeg(els.viewSeg, state.view);
+  els.weekStart.value = state.weekStart;
+  els.weeks.value = String(state.weeks);
+  renderWeeklyInputs();
+  renderTaskInputs();
+}
+
+function setSeg(seg, value) {
+  seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.value === value)));
+}
+
+function renderWeeklyInputs() {
+  els.weekly.innerHTML = state.weekly
+    .map(
+      (w, i) => `
+      <div class="weekly-row${toMin(w.end) <= toMin(w.start) && w.on ? " bad" : ""}" data-i="${i}">
+        <label><input type="checkbox" data-f="on" ${w.on ? "checked" : ""} />${DAYS[i].slice(0, 3)}</label>
+        <input type="time" data-f="start" value="${w.start}" ${w.on ? "" : "disabled"} aria-label="${DAYS[i]} start" />
+        <input type="time" data-f="end" value="${w.end}" ${w.on ? "" : "disabled"} aria-label="${DAYS[i]} end" />
+      </div>`,
+    )
+    .join("");
+}
+
+function renderTaskInputs() {
+  const exam = EXAMS[state.exam];
+  els.tasks.innerHTML = state.tasks[state.exam]
+    .map(
+      (t, i) => `
+      <div class="task-row" data-i="${i}">
+        <span class="swatch t${i}"></span>
+        <input type="text" data-f="name" value="${esc(t.name)}" aria-label="Task ${i + 1} name" />
+        <input type="number" data-f="hours" min="0" step="0.25" value="${fmtHoursInput(t.minutes)}" aria-label="Task ${i + 1} hours" />
+        <span class="extra-val" data-extra>${fmtDur(extraMinutes(t.minutes, exam.exempt[i]))}</span>
+      </div>`,
+    )
+    .join("");
+}
+
+function renderOverview(ctxs, days) {
+  const exam = EXAMS[state.exam];
+  const head = ctxs.map((c) => `<th>${cap(c.timing)}</th>`).join("");
+
+  const readingRow = `<tr><td><span class="task-cell"><span class="swatch" style="--c:#8a93a6"></span>Reading</span></td>${ctxs
+    .map((c) => {
+      if (!c.reading.length) return "<td>-</td>";
+      return `<td><span class="dur">${fmtDur(readingMinutes(c.timing))}</span><span class="range">${fmtShort(days[c.firstIndex].date)}</span></td>`;
+    })
+    .join("")}</tr>`;
+
+  const taskRows = ctxs[0].tasks
+    .map((task, i) => {
+      const cells = ctxs
+        .map((c) => {
+          const t = c.tasks[i];
+          if (t.minutes <= 0) return "<td>-</td>";
+          const first = firstDayOf(c.placements, i);
+          const last = lastDayOf(c.placements, i);
+          const missing = t.minutes - placedMinutes(c.placements, i);
+          let range = "";
+          if (first >= 0) {
+            range = first === last ? fmtShort(days[first].date) : `${fmtShort(days[first].date)} to ${fmtShort(days[last].date)}`;
+          }
+          const bad = missing > 0 ? `<span class="bad-text">${fmtDur(missing)} not placed</span>` : "";
+          return `<td><span class="dur">${fmtDur(t.minutes)}</span><span class="range">${range}</span>${bad}</td>`;
+        })
+        .join("");
+      return `<tr><td><span class="task-cell"><span class="swatch t${i}"></span>${esc(task.name)}</span></td>${cells}</tr>`;
+    })
+    .join("");
+
+  const finishCells = ctxs
+    .map((c) => {
+      const last = c.placements.reduce((m, p) => Math.max(m, p.dayIndex), -1);
+      const total = c.tasks.reduce((t, x) => t + x.minutes, 0);
+      return `<td><span class="dur">${fmtDur(total)}</span>${last >= 0 ? `<span class="range">finishes ${fmtShort(days[last].date)}</span>` : ""}</td>`;
+    })
+    .join("");
+
+  const notes = [];
+  if (state.view === "both") notes.push("Both groups start each task on the same day. The next task starts once both groups have finished the previous one.");
+  notes.push(`Presentation days only count after ${esc(ctxs[0].tasks[exam.presentationAfter].name)} is finished (${exam.presentationMinutes} minute slot, day blocked).`);
+
+  els.overview.innerHTML = `
+    <table class="overview-table">
+      <thead><tr><th>Task</th>${head}</tr></thead>
+      <tbody>${readingRow}${taskRows}</tbody>
+      <tfoot><tr><td>Total</td>${finishCells}</tr></tfoot>
+    </table>
+    <div class="legend">
+      <span><i style="background:color-mix(in srgb, var(--late) 30%, #fff);border-left:3px solid var(--late)"></i>Late stay (extra time, click × to stop it)</span>
+      <span><i style="background:repeating-linear-gradient(135deg,#e7e9ee 0 3px,#dfe2e8 3px 6px);border-left:3px solid #1f2937"></i>Presentation</span>
+      <span><i style="background:#f2f4f7;border:1px solid var(--line)"></i>Break</span>
+    </div>
+    <div class="overview-note">${notes.join(" ")}</div>`;
+}
+
+function renderWarnings(ctxs, days) {
+  const warnings = [];
+  const exam = EXAMS[state.exam];
+
+  state.weekly.forEach((w, i) => {
+    if (w.on && toMin(w.end) <= toMin(w.start)) warnings.push(`${DAYS[i]} hours are invalid (end must be after start), so ${DAYS[i]}s are left empty.`);
+  });
+
+  ctxs.forEach((c) => {
+    const label = ctxs.length > 1 ? `${cap(c.timing)}: ` : "";
+    c.tasks.forEach((t, i) => {
+      if (t.minutes <= 0) return;
+      const missing = t.minutes - placedMinutes(c.placements, i);
+      if (missing > 0) {
+        warnings.push(`${label}${esc(t.name)} has ${fmtDur(missing)} that does not fit. Add weeks, open more days or move the start date.`);
+      }
+    });
+
+    const unavailable = days.filter((d) => d.isPresentation && !d.enabled);
+    if (unavailable.length && c === ctxs[0]) {
+      warnings.push(`Presentation marked on a day the candidate is not in: ${unavailable.map((d) => fmtShort(d.date)).join(", ")}.`);
+    }
+
+    const last = lastDayOf(c.placements, exam.presentationAfter);
+    const early = days.filter((d) => d.isPresentation && d.enabled && (last < 0 || d.index <= last));
+    if (early.length) {
+      warnings.push(
+        `${label}presentation days before ${esc(c.tasks[exam.presentationAfter].name)} finishes are ignored: ${early.map((d) => fmtShort(d.date)).join(", ")}.`,
+      );
+    }
+  });
+
+  els.warnings.hidden = warnings.length === 0;
+  els.warnings.innerHTML = warnings.length ? `<ul>${warnings.map((w) => `<li>${w}</li>`).join("")}</ul>` : "";
+}
+
+function viewRange(days) {
+  let lo = DAY_START;
+  let hi = DAY_END;
+  days.forEach((d) => {
+    if (!d.enabled) return;
+    lo = Math.min(lo, d.startMinutes);
+    hi = Math.max(hi, d.endMinutes);
+  });
+  return { lo: Math.floor(lo / 30) * 30, hi: Math.ceil(hi / 30) * 30 };
+}
+
+function renderWeeks(ctxs, days) {
+  const { lo, hi } = viewRange(days);
+  const pct = (m) => ((m - lo) / (hi - lo)) * 100;
+  const both = ctxs.length > 1;
+  const dayMin = both ? 190 : 120;
+
+  const gridLines = [];
+  for (let m = lo; m <= hi; m += 30) gridLines.push(`<i class="gl${m % 60 === 0 ? " hr" : ""}" style="top:${pct(m)}%"></i>`);
+  const gridHtml = gridLines.join("");
+
+  const axisLabels = [];
+  for (let m = Math.ceil(lo / 60) * 60; m <= hi; m += 60) {
+    if (m === lo || m === hi) continue;
+    axisLabels.push(`<span style="top:${pct(m)}%">${fromMin(m)}</span>`);
+  }
+
+  const html = [];
+  for (let w = 0; w < state.weeks; w += 1) {
+    const weekDays = days.slice(w * DAYS.length, (w + 1) * DAYS.length);
+    const cols = weekDays.map((d) => (d.enabled ? `minmax(${dayMin}px, 1fr)` : "minmax(96px, 0.4fr)")).join(" ");
+    const minWidth = 46 + weekDays.reduce((t, d) => t + (d.enabled ? dayMin : 96) + 6, 0);
+
+    const dayCols = weekDays
+      .map((d) => {
+        const tools = d.weeklyOn
+          ? `<div class="day-tools">
+              <button type="button" class="tog${d.isClosed ? " on" : ""}" data-act="closed" data-date="${d.date}" aria-pressed="${d.isClosed}" title="Mark ${fmtLong(d.date)} closed (bank holiday, trip, etc.)">Closed</button>
+              <button type="button" class="tog pres${d.isPresentation ? " on" : ""}" data-act="pres" data-date="${d.date}" aria-pressed="${d.isPresentation}" title="Presentation day">Pres.</button>
+            </div>`
+          : `<div class="day-tools"><span class="not-in">Not in</span></div>`;
+
+        const laneLabels =
+          both && d.enabled ? `<div class="lane-labels">${ctxs.map((c) => `<span>${c.timing === "extra" ? "Extra" : "Std"}</span>`).join("")}</div>` : "<div></div>";
+
+        let layers = gridHtml;
+        if (d.enabled) {
+          if (d.startMinutes > lo) layers += `<div class="shade" style="top:0;height:${pct(d.startMinutes)}%"></div>`;
+          if (d.endMinutes < hi) layers += `<div class="shade" style="top:${pct(d.endMinutes)}%;bottom:0"></div>`;
+          const allPres = ctxs.every((c) => c.presentations.some((p) => p.dayIndex === d.index));
+          BREAKS.forEach((b) => {
+            if (allPres || b.end <= d.startMinutes || b.start >= d.endMinutes) return;
+            layers += `<div class="brk" style="top:${pct(b.start)}%;height:${pct(b.end) - pct(b.start)}%">${b.label}</div>`;
+          });
+          layers += `<div class="lanes">${ctxs.map((c) => renderLane(c, d, pct)).join("")}</div>`;
+        } else {
+          const note = d.isClosed ? "Closed" : !d.weeklyOn ? "Not in" : "Check hours";
+          layers += `<div class="off-note">${note}</div>`;
+        }
+
+        return `
+          <div class="day">
+            <div class="day-head">
+              <div class="day-title"><b>${d.name.slice(0, 3)}</b><span>${fmtDay(d.date)}</span></div>
+              ${tools}
+            </div>
+            ${laneLabels}
+            <div class="track${d.enabled ? "" : " off"}">${layers}</div>
+          </div>`;
+      })
+      .join("");
+
+    html.push(`
+      <section class="card week">
+        <header class="week-head"><h2>Week ${w + 1}</h2><span>${fmtShort(weekDays[0].date)} to ${fmtShort(weekDays[4].date)}</span></header>
+        <div class="week-scroll">
+          <div class="week-grid" style="grid-template-columns:40px ${cols};min-width:${minWidth}px">
+            <div class="axis"><div></div><div></div><div class="axis-track">${axisLabels.join("")}</div></div>
+            ${dayCols}
+          </div>
+        </div>
+      </section>`);
+  }
+  els.weeksStack.innerHTML = html.join("");
+}
+
+function renderLane(ctx, day, pct) {
+  const blocks = [];
+  const add = (cls, label, start, end, extraHtml = "", title = label) => {
+    const dur = end - start;
+    blocks.push(
+      `<div class="block ${cls}${dur <= 25 ? " tiny" : ""}" style="top:${pct(start)}%;height:${pct(end) - pct(start)}%" title="${esc(title)} · ${fromMin(start)} to ${fromMin(end)} (${fmtDur(dur)})">
+        <span class="bn">${esc(label)}</span><span class="bt">${fromMin(start)}–${fromMin(end)}</span>${extraHtml}
+      </div>`,
+    );
+  };
+
+  ctx.reading.filter((r) => r.dayIndex === day.index).forEach((r) => add("reading", "Reading", r.start, r.end));
+  ctx.presentations
+    .filter((p) => p.dayIndex === day.index)
+    .forEach((p) => add("pres", "Presentation", p.start, p.end, "", `Presentation (${EXAMS[state.exam].presentationMinutes} min slot)`));
+  ctx.placements
+    .filter((p) => p.dayIndex === day.index)
+    .forEach((p) => {
+      const name = ctx.tasks[p.taskIndex].name;
+      const x = p.late
+        ? `<button type="button" class="late-x" data-act="late" data-key="${esc(lateKey(ctx.timing, p.taskIndex, day.date))}" aria-label="Do not stay late for ${esc(name)} on ${fmtShort(day.date)}" title="Do not stay late here">×</button>`
+        : "";
+      add(`t${p.taskIndex}${p.late ? " late" : ""}`, p.late ? `${name} (late)` : name, p.start, p.end, x, p.late ? `${name}, late stay` : name);
+    });
+
+  return `<div class="lane" data-timing="${ctx.timing}">${blocks.join("")}</div>`;
+}
+
+function renderMarked(days) {
+  const inRange = new Set(days.map((d) => d.date));
+  const items = [
+    ...state.closed.map((date) => ({ date, kind: "closed" })),
+    ...state.presentations.map((date) => ({ date, kind: "pres" })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+
+  els.markedHint.hidden = false;
+  els.marked.innerHTML = items
+    .map(
+      (it) => `
+      <li class="${inRange.has(it.date) ? "" : "out"}" ${inRange.has(it.date) ? "" : 'title="Outside the current plan dates"'}>
+        <span class="tag ${it.kind}">${it.kind === "closed" ? "Closed" : "Pres."}</span>
+        ${fmtLong(it.date)}
+        <button type="button" class="x" data-kind="${it.kind}" data-date="${it.date}" aria-label="Remove">×</button>
+      </li>`,
+    )
+    .join("");
+}
+
+/* ---------- Word export ---------- */
+
+function buildReport() {
+  const { days, ctxs } = lastRun;
+  const exam = EXAMS[state.exam];
+  const notes = [];
+  if (state.view === "both") notes.push("Standard and Extra start each task together. A new task begins only after both groups finish the previous task.");
+  const closed = days.filter((d) => d.isClosed);
+  if (closed.length) notes.push(`Closed: ${closed.map((d) => fmtLong(d.date)).join(", ")}`);
+  const pres = days.filter((d) => d.isPresentation);
+  if (pres.length) notes.push(`Presentation days: ${pres.map((d) => fmtLong(d.date)).join(", ")} (${exam.presentationMinutes} minutes each)`);
+
+  const sections = ctxs.map((c) => {
+    const rows = [
+      ...c.reading.map((r) => ({ ...r, label: "Reading" })),
+      ...c.presentations.map((p) => ({ ...p, label: "Presentation" })),
+      ...c.placements.map((p) => ({ ...p, label: c.tasks[p.taskIndex].name })),
+    ].sort((a, b) => a.dayIndex - b.dayIndex || a.start - b.start);
+
+    let prev = "";
+    const body = rows.length
+      ? rows
+          .map((r) => {
+            const d = days[r.dayIndex];
+            let group = "";
+            if (r.label !== prev) {
+              group = `<tr class="grp"><td colspan="7">${esc(r.label)}</td></tr>`;
+              prev = r.label;
+            }
+            return `${group}<tr${r.late ? ' class="late"' : ""}>
+              <td>${esc(r.label)}${r.late ? " (late stay)" : ""}</td><td>Week ${d.weekIndex + 1}</td><td>${d.name}</td>
+              <td>${fmtLong(d.date)}</td><td>${fromMin(r.start)}</td><td>${fromMin(r.end)}</td><td>${fmtDur(r.end - r.start)}</td></tr>`;
+          })
+          .join("")
+      : `<tr><td colspan="7">Nothing placed.</td></tr>`;
+
+    const total = c.tasks.reduce((t, x) => t + x.minutes, 0);
+    const placed = c.placements.reduce((t, p) => t + (p.end - p.start), 0);
+    return `
+      ${ctxs.length > 1 ? `<h3>${cap(c.timing)}</h3>` : ""}
+      <p class="m">Tasks: ${fmtDur(total)} &nbsp; Placed: ${fmtDur(placed)}</p>
+      <table><thead><tr><th>Task</th><th>Week</th><th>Day</th><th>Date</th><th>Start</th><th>End</th><th>Duration</th></tr></thead>
+      <tbody>${body}</tbody></table>`;
+  });
+
+  const css = `
+    body{font-family:Arial,sans-serif;color:#18212f;margin:18px}
+    h2{font-size:20px;margin:0 0 8px} h3{font-size:16px;color:#2f5bd3;margin:18px 0 6px}
+    .m{color:#667085;font-size:12px;font-weight:bold;margin:0 0 8px}
+    .n{border:1px solid #e3e6ec;background:#fafbfc;padding:8px 10px;font-size:12px;margin:0 0 6px}
+    table{width:100%;border-collapse:collapse;font-size:11px}
+    th,td{border:1px solid #d4d8e0;padding:5px 7px;text-align:left;vertical-align:top}
+    th{background:#eceef2;font-size:10px;text-transform:uppercase}
+    tr.grp td{background:#e8eefc;color:#1e3a8a;font-weight:bold}
+    tr.late td{background:#fff3e6;color:#9a4a05}`;
+
+  return `<!doctype html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="utf-8"><meta name="ProgId" content="Word.Document"><title>TLV Exam Calendar</title><style>${css}</style></head>
+<body>
+  <h2>TLV Exam Calendar</h2>
+  <p class="m">Exam: ${state.exam} &nbsp; View: ${viewLabel()} &nbsp; Start: ${fmtLong(state.weekStart)} &nbsp; Weeks: ${state.weeks}</p>
+  ${notes.map((n) => `<p class="n">${esc(n)}</p>`).join("")}
+  ${sections.join("")}
+</body></html>`;
+}
+
+function downloadWord() {
+  const blob = new Blob([`﻿${buildReport()}`], { type: "application/msword" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `TLV-Exam-Schedule-${state.exam}-${state.view}-${state.weekStart.replaceAll("-", "")}.doc`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ---------- Events ---------- */
+
+function bindEvents() {
+  els.examSeg.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b || b.dataset.value === state.exam) return;
+    state.exam = b.dataset.value;
+    state.blockedLate = [];
+    renderSidebar();
+    render();
+  });
+
+  els.viewSeg.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    state.view = b.dataset.value;
+    setSeg(els.viewSeg, state.view);
+    render();
+  });
+
+  els.weekStart.addEventListener("change", () => {
+    if (!isIsoDate(els.weekStart.value)) return;
+    state.weekStart = toMonday(els.weekStart.value);
+    els.weekStart.value = state.weekStart;
+    render();
+  });
+
+  els.weeks.addEventListener("change", () => {
+    state.weeks = Number(els.weeks.value);
+    render();
+  });
+
+  els.weekly.addEventListener("change", (e) => {
+    const row = e.target.closest(".weekly-row");
+    if (!row) return;
+    const w = state.weekly[Number(row.dataset.i)];
+    const f = e.target.dataset.f;
+    if (f === "on") w.on = e.target.checked;
+    else if (isTime(e.target.value)) w[f] = e.target.value;
+    else return;
+    renderWeeklyInputs();
+    render();
+  });
+
+  els.tasks.addEventListener("input", (e) => {
+    const row = e.target.closest(".task-row");
+    if (!row) return;
+    const i = Number(row.dataset.i);
+    const t = state.tasks[state.exam][i];
+    if (e.target.dataset.f === "name") {
+      t.name = e.target.value;
+    } else {
+      const hours = Number(e.target.value);
+      if (e.target.value === "" || !Number.isFinite(hours) || hours < 0) return;
+      t.minutes = Math.round(hours * 60);
+      row.querySelector("[data-extra]").textContent = fmtDur(extraMinutes(t.minutes, EXAMS[state.exam].exempt[i]));
+    }
+    render();
+  });
+
+  $("#reset-tasks").addEventListener("click", () => {
+    state.tasks[state.exam] = defaultTasks(state.exam);
+    renderTaskInputs();
+    render();
+  });
+
+  $("#reset-all").addEventListener("click", () => {
+    if (!confirm("Reset all settings, closed days and presentation days?")) return;
+    state = defaultState();
+    renderSidebar();
+    render();
+  });
+
+  els.weeksStack.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    if (b.dataset.act === "closed") toggleDate("closed", b.dataset.date);
+    if (b.dataset.act === "pres") toggleDate("presentations", b.dataset.date);
+    if (b.dataset.act === "late" && !state.blockedLate.includes(b.dataset.key)) state.blockedLate.push(b.dataset.key);
+    render();
+  });
+
+  els.marked.addEventListener("click", (e) => {
+    const b = e.target.closest(".x");
+    if (!b) return;
+    const list = b.dataset.kind === "closed" ? "closed" : "presentations";
+    state[list] = state[list].filter((d) => d !== b.dataset.date);
+    render();
+  });
+
+  $("#download-btn").addEventListener("click", downloadWord);
+  $("#print-btn").addEventListener("click", () => window.print());
+}
+
+function toggleDate(list, date) {
+  const other = list === "closed" ? "presentations" : "closed";
+  if (state[list].includes(date)) {
+    state[list] = state[list].filter((d) => d !== date);
+  } else {
+    state[list].push(date);
+    state[other] = state[other].filter((d) => d !== date);
+  }
+}
+
+/* ---------- Helpers ---------- */
+
+function toMin(v) {
+  const [h, m] = String(v).split(":").map(Number);
+  return h * 60 + m;
+}
+function fromMin(t) {
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+function fmtDur(t) {
+  const h = Math.floor(t / 60);
+  const m = t % 60;
+  if (h === 0) return `${m}m`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+function fmtHoursInput(t) {
+  return String(Number((t / 60).toFixed(2)));
+}
+function isTime(v) {
+  return typeof v === "string" && /^\d{2}:\d{2}$/.test(v);
+}
+function isIsoDate(v) {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T12:00:00`).getTime());
+}
+function parseDate(s) {
+  return new Date(`${s}T12:00:00`);
+}
+function isoDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function toMonday(s) {
+  const d = parseDate(s);
+  const day = d.getDay();
+  d.setDate(d.getDate() + (day === 0 ? -6 : 1 - day));
+  return isoDate(d);
+}
+function currentMonday() {
+  return toMonday(isoDate(new Date()));
+}
+function addPlannerDays(start, i) {
+  const d = parseDate(start);
+  d.setDate(d.getDate() + Math.floor(i / DAYS.length) * 7 + (i % DAYS.length));
+  return isoDate(d);
+}
+function fmtShort(s) {
+  return parseDate(s).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
+function fmtDay(s) {
+  return parseDate(s).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+function fmtLong(s) {
+  return parseDate(s).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+function cap(s) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+function esc(v) {
+  return String(v).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+/* ---------- Start ---------- */
+
+for (let n = 1; n <= 8; n += 1) els.weeks.add(new Option(String(n), String(n)));
+renderSidebar();
+bindEvents();
+render();
+</script>
+</body>
+</html>
