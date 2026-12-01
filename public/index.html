@@ -108,6 +108,7 @@ input:disabled { background: var(--off); color: #a0a7b4; }
 .tag { font-size: 11px; font-weight: 700; border-radius: 5px; padding: 1px 6px; }
 .tag.closed { background: #eceef2; color: #4a5263; }
 .tag.pres { background: #1f2937; color: #fff; }
+.tag.late { background: var(--warn-bg); color: var(--warn-ink); }
 
 /* Overview */
 .overview { padding: 0; overflow: hidden; }
@@ -171,7 +172,7 @@ input:disabled { background: var(--off); color: #a0a7b4; }
 .block.tiny .bt { display: none; }
 .block.reading { --c: #8a93a6; }
 .block.pres { --c: #1f2937; background: repeating-linear-gradient(135deg, #e7e9ee 0 6px, #dfe2e8 6px 12px); justify-content: center; align-items: center; text-align: center; }
-.block.late { background: color-mix(in srgb, var(--late) 16%, #fff); border-left-color: var(--late); }
+.block.late { background: color-mix(in srgb, var(--late) 16%, #fff); border-left-color: var(--late); padding-right: 18px; }
 .block.late .bn { color: #9a4a05; }
 .late-x { position: absolute; top: 1px; right: 2px; border: 0; background: none; color: #9a4a05; font-size: 14px; line-height: 1; padding: 0 2px; }
 
@@ -181,8 +182,6 @@ input:disabled { background: var(--off); color: #a0a7b4; }
 .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); padding: 10px 14px; border-top: 1px solid var(--line-soft); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-
-.print-only { display: none; }
 
 @media (max-width: 960px) {
   .layout { grid-template-columns: minmax(0, 1fr); padding: 16px; }
@@ -205,7 +204,7 @@ input:disabled { background: var(--off); color: #a0a7b4; }
   .week { break-after: page; break-inside: avoid; }
   .week:last-child { break-after: auto; }
   .week-scroll { overflow: visible; }
-  .week-grid { min-width: 0 !important; }
+  .week-grid { --day-min: 0px !important; --off-min: 0px !important; min-width: 0 !important; }
   .tog.on { padding: 0 5px; }
 }
 </style>
@@ -226,13 +225,13 @@ input:disabled { background: var(--off); color: #a0a7b4; }
   <aside class="sidebar">
     <section class="card">
       <div class="field">Exam
-        <div class="seg" id="exam-seg">
+        <div class="seg" id="exam-seg" role="group" aria-label="Exam">
           <button type="button" data-value="ESP">ESP</button>
           <button type="button" data-value="OSP">OSP</button>
         </div>
       </div>
       <div class="field">Show
-        <div class="seg" id="view-seg">
+        <div class="seg" id="view-seg" role="group" aria-label="Show">
           <button type="button" data-value="standard">Standard</button>
           <button type="button" data-value="extra">Extra</button>
           <button type="button" data-value="both">Both</button>
@@ -264,7 +263,7 @@ input:disabled { background: var(--off); color: #a0a7b4; }
     <section class="card">
       <h2>Closed and presentation days</h2>
       <ul class="marked" id="marked"></ul>
-      <p class="hint" id="marked-hint">Use the Closed and Pres. buttons on each day in the calendar.</p>
+      <p class="hint">Use the Closed and Pres. buttons on each day in the calendar.</p>
     </section>
 
     <button class="link danger" type="button" id="reset-all">Reset everything</button>
@@ -319,7 +318,6 @@ const els = {
   weekly: $("#weekly"),
   tasks: $("#tasks"),
   marked: $("#marked"),
-  markedHint: $("#marked-hint"),
   overview: $("#overview"),
   warnings: $("#warnings"),
   weeksStack: $("#weeks-stack"),
@@ -374,9 +372,10 @@ function loadState() {
         }));
       }
     }
-    s.closed = Array.isArray(d.closed) ? d.closed.filter(isIsoDate) : [];
-    s.presentations = Array.isArray(d.presentations) ? d.presentations.filter(isIsoDate) : [];
-    s.blockedLate = Array.isArray(d.blockedLate) ? d.blockedLate.filter((k) => typeof k === "string") : [];
+    const closedSet = new Set(Array.isArray(d.closed) ? d.closed.filter(isIsoDate) : []);
+    s.closed = [...closedSet];
+    s.presentations = [...new Set(Array.isArray(d.presentations) ? d.presentations.filter((dt) => isIsoDate(dt) && !closedSet.has(dt)) : [])];
+    s.blockedLate = [...new Set(Array.isArray(d.blockedLate) ? d.blockedLate.filter((k) => parseLateKey(k) !== null) : [])];
     return s;
   } catch {
     return null;
@@ -456,6 +455,7 @@ function buildContext(days, timing) {
     firstIndex: first ? first.index : -1,
     reading: [],
     introUntil: null,
+    presUnlockDay: -1,
     placements: [],
     presentations: [],
   };
@@ -504,10 +504,9 @@ function workingSegments(day, ctx) {
 }
 
 function presentationBlocks(ctx) {
-  const last = lastDayOf(ctx.placements, EXAMS[state.exam].presentationAfter);
-  if (last < 0) return [];
+  if (ctx.presUnlockDay < 0) return [];
   return ctx.days
-    .filter((d) => d.isPresentation && d.enabled && d.index > last)
+    .filter((d) => d.isPresentation && d.enabled && d.index > ctx.presUnlockDay)
     .map((d) => ({ kind: "presentation", dayIndex: d.index, start: d.startMinutes, end: d.endMinutes }));
 }
 
@@ -518,15 +517,26 @@ function freeSegments(day, ctx) {
   return subtractBusy(workingSegments(day, ctx), busy);
 }
 
-function lateKey(timing, taskIndex, date) {
-  return `${timing}:${taskIndex}:${date}`;
+function lateKey(exam, timing, taskIndex, date) {
+  return `${exam}:${timing}:${taskIndex}:${date}`;
+}
+
+function parseLateKey(key) {
+  if (typeof key !== "string") return null;
+  const parts = key.split(":");
+  if (parts.length !== 4) return null;
+  const [exam, timing, idxStr, date] = parts;
+  const taskIndex = Number(idxStr);
+  if (!EXAMS[exam] || !VIEWS.includes(timing) || timing === "both") return null;
+  if (!Number.isInteger(taskIndex) || taskIndex < 0 || taskIndex >= EXAMS[exam].tasks.length || !isIsoDate(date)) return null;
+  return { exam, timing, taskIndex, date };
 }
 
 function canLateStay(ctx, day, taskIndex, remaining) {
   if (ctx.timing !== "extra") return false;
   if (remaining <= 0 || remaining > LATE_STAY_MAX) return false;
   if (day.endMinutes >= DAY_END) return false;
-  if (state.blockedLate.includes(lateKey(ctx.timing, taskIndex, day.date))) return false;
+  if (state.blockedLate.includes(lateKey(state.exam, ctx.timing, taskIndex, day.date))) return false;
   return ctx.placements.some((p) => p.taskIndex === taskIndex && p.dayIndex === day.index);
 }
 
@@ -577,10 +587,16 @@ function scheduleAll(days) {
   const ctxs = timingsForView().map((t) => buildContext(days, t));
   let nextDay = 0;
   const taskCount = ctxs[0].tasks.length;
+  const unlockTask = EXAMS[state.exam].presentationAfter;
 
   for (let ti = 0; ti < taskCount; ti += 1) {
     if (ctxs.every((c) => c.tasks[ti].minutes <= 0)) continue;
     const leftovers = ctxs.map((c) => placeTask(c, ti, nextDay));
+    if (ti === unlockTask) {
+      ctxs.forEach((c, idx) => {
+        if (leftovers[idx] === 0) c.presUnlockDay = lastDayOf(c.placements, ti);
+      });
+    }
     const last = Math.max(...ctxs.map((c) => lastDayOf(c.placements, ti)));
     if (last >= 0) nextDay = last + 1;
     if (leftovers.some((r) => r > 0)) break;
@@ -686,7 +702,7 @@ function renderTaskInputs() {
       <div class="task-row" data-i="${i}">
         <span class="swatch t${i}"></span>
         <input type="text" data-f="name" value="${esc(t.name)}" aria-label="Task ${i + 1} name" />
-        <input type="number" data-f="hours" min="0" step="0.25" value="${fmtHoursInput(t.minutes)}" aria-label="Task ${i + 1} hours" />
+        <input type="number" data-f="hours" min="0" max="100" step="0.25" value="${fmtHoursInput(t.minutes)}" aria-label="Task ${i + 1} hours" />
         <span class="extra-val" data-extra>${fmtDur(extraMinutes(t.minutes, exam.exempt[i]))}</span>
       </div>`,
     )
@@ -699,8 +715,12 @@ function renderOverview(ctxs, days) {
 
   const readingRow = `<tr><td><span class="task-cell"><span class="swatch" style="--c:#8a93a6"></span>Reading</span></td>${ctxs
     .map((c) => {
-      if (!c.reading.length) return "<td>-</td>";
-      return `<td><span class="dur">${fmtDur(readingMinutes(c.timing))}</span><span class="range">${fmtShort(days[c.firstIndex].date)}</span></td>`;
+      if (c.firstIndex < 0) return "<td>-</td>";
+      const req = readingMinutes(c.timing);
+      const placed = c.reading.reduce((t, r) => t + (r.end - r.start), 0);
+      const missing = req - placed;
+      const bad = missing > 0 ? `<span class="bad-text">${fmtDur(missing)} not placed</span>` : "";
+      return `<td><span class="dur">${fmtDur(req)}</span><span class="range">${fmtShort(days[c.firstIndex].date)}</span>${bad}</td>`;
     })
     .join("")}</tr>`;
 
@@ -729,7 +749,12 @@ function renderOverview(ctxs, days) {
     .map((c) => {
       const last = c.placements.reduce((m, p) => Math.max(m, p.dayIndex), -1);
       const total = c.tasks.reduce((t, x) => t + x.minutes, 0);
-      return `<td><span class="dur">${fmtDur(total)}</span>${last >= 0 ? `<span class="range">finishes ${fmtShort(days[last].date)}</span>` : ""}</td>`;
+      const placed = c.placements.reduce((t, p) => t + (p.end - p.start), 0);
+      const missing = total - placed;
+      let status = "";
+      if (missing > 0) status = `<span class="bad-text">${fmtDur(missing)} not placed</span>`;
+      else if (last >= 0) status = `<span class="range">finishes ${fmtShort(days[last].date)}</span>`;
+      return `<td><span class="dur">${fmtDur(total)}</span>${status}</td>`;
     })
     .join("");
 
@@ -751,7 +776,7 @@ function renderOverview(ctxs, days) {
     <div class="overview-note">${notes.join(" ")}</div>`;
 }
 
-function renderWarnings(ctxs, days) {
+function collectWarnings(ctxs, days) {
   const warnings = [];
   const exam = EXAMS[state.exam];
 
@@ -761,11 +786,19 @@ function renderWarnings(ctxs, days) {
 
   ctxs.forEach((c) => {
     const label = ctxs.length > 1 ? `${cap(c.timing)}: ` : "";
+    if (c.firstIndex >= 0) {
+      const reqReading = readingMinutes(c.timing);
+      const placedReading = c.reading.reduce((t, r) => t + (r.end - r.start), 0);
+      if (placedReading < reqReading) {
+        warnings.push(`${label}Reading has ${fmtDur(reqReading - placedReading)} that does not fit on ${fmtShort(days[c.firstIndex].date)}.`);
+      }
+    }
+
     c.tasks.forEach((t, i) => {
       if (t.minutes <= 0) return;
       const missing = t.minutes - placedMinutes(c.placements, i);
       if (missing > 0) {
-        warnings.push(`${label}${esc(t.name)} has ${fmtDur(missing)} that does not fit. Add weeks, open more days or move the start date.`);
+        warnings.push(`${label}${t.name} has ${fmtDur(missing)} that does not fit. Add weeks, open more days or move the start date.`);
       }
     });
 
@@ -774,17 +807,21 @@ function renderWarnings(ctxs, days) {
       warnings.push(`Presentation marked on a day the candidate is not in: ${unavailable.map((d) => fmtShort(d.date)).join(", ")}.`);
     }
 
-    const last = lastDayOf(c.placements, exam.presentationAfter);
-    const early = days.filter((d) => d.isPresentation && d.enabled && (last < 0 || d.index <= last));
+    const early = days.filter((d) => d.isPresentation && d.enabled && (c.presUnlockDay < 0 || d.index <= c.presUnlockDay));
     if (early.length) {
       warnings.push(
-        `${label}presentation days before ${esc(c.tasks[exam.presentationAfter].name)} finishes are ignored: ${early.map((d) => fmtShort(d.date)).join(", ")}.`,
+        `${label}presentation days before ${c.tasks[exam.presentationAfter].name} finishes are ignored: ${early.map((d) => fmtShort(d.date)).join(", ")}.`,
       );
     }
   });
 
+  return warnings;
+}
+
+function renderWarnings(ctxs, days) {
+  const warnings = collectWarnings(ctxs, days);
   els.warnings.hidden = warnings.length === 0;
-  els.warnings.innerHTML = warnings.length ? `<ul>${warnings.map((w) => `<li>${w}</li>`).join("")}</ul>` : "";
+  els.warnings.innerHTML = warnings.length ? `<ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : "";
 }
 
 function viewRange(days) {
@@ -817,7 +854,7 @@ function renderWeeks(ctxs, days) {
   const html = [];
   for (let w = 0; w < state.weeks; w += 1) {
     const weekDays = days.slice(w * DAYS.length, (w + 1) * DAYS.length);
-    const cols = weekDays.map((d) => (d.enabled ? `minmax(${dayMin}px, 1fr)` : "minmax(96px, 0.4fr)")).join(" ");
+    const cols = weekDays.map((d) => (d.enabled ? "minmax(var(--day-min), 1fr)" : "minmax(var(--off-min), 0.4fr)")).join(" ");
     const minWidth = 46 + weekDays.reduce((t, d) => t + (d.enabled ? dayMin : 96) + 6, 0);
 
     const dayCols = weekDays
@@ -837,9 +874,16 @@ function renderWeeks(ctxs, days) {
           if (d.startMinutes > lo) layers += `<div class="shade" style="top:0;height:${pct(d.startMinutes)}%"></div>`;
           if (d.endMinutes < hi) layers += `<div class="shade" style="top:${pct(d.endMinutes)}%;bottom:0"></div>`;
           const allPres = ctxs.every((c) => c.presentations.some((p) => p.dayIndex === d.index));
+          const maxPlacedEnd = ctxs.reduce(
+            (m, c) => c.placements.filter((p) => p.dayIndex === d.index).reduce((mm, p) => Math.max(mm, p.end), m),
+            d.endMinutes,
+          );
           BREAKS.forEach((b) => {
-            if (allPres || b.end <= d.startMinutes || b.start >= d.endMinutes) return;
-            layers += `<div class="brk" style="top:${pct(b.start)}%;height:${pct(b.end) - pct(b.start)}%">${b.label}</div>`;
+            if (allPres || b.end <= d.startMinutes || b.start >= maxPlacedEnd) return;
+            const bs = Math.max(b.start, d.startMinutes);
+            const be = Math.min(b.end, maxPlacedEnd);
+            if (be <= bs) return;
+            layers += `<div class="brk" style="top:${pct(bs)}%;height:${pct(be) - pct(bs)}%">${b.label}</div>`;
           });
           layers += `<div class="lanes">${ctxs.map((c) => renderLane(c, d, pct)).join("")}</div>`;
         } else {
@@ -861,9 +905,9 @@ function renderWeeks(ctxs, days) {
 
     html.push(`
       <section class="card week">
-        <header class="week-head"><h2>Week ${w + 1}</h2><span>${fmtShort(weekDays[0].date)} to ${fmtShort(weekDays[4].date)}</span></header>
+        <header class="week-head"><h2>Week ${w + 1}</h2><span>${fmtShort(weekDays[0].date)} to ${fmtShort(weekDays[weekDays.length - 1].date)}</span></header>
         <div class="week-scroll">
-          <div class="week-grid" style="grid-template-columns:40px ${cols};min-width:${minWidth}px">
+          <div class="week-grid" style="--day-min:${dayMin}px;--off-min:96px;grid-template-columns:40px ${cols};min-width:${minWidth}px">
             <div class="axis"><div></div><div></div><div class="axis-track">${axisLabels.join("")}</div></div>
             ${dayCols}
           </div>
@@ -893,7 +937,7 @@ function renderLane(ctx, day, pct) {
     .forEach((p) => {
       const name = ctx.tasks[p.taskIndex].name;
       const x = p.late
-        ? `<button type="button" class="late-x" data-act="late" data-key="${esc(lateKey(ctx.timing, p.taskIndex, day.date))}" aria-label="Do not stay late for ${esc(name)} on ${fmtShort(day.date)}" title="Do not stay late here">×</button>`
+        ? `<button type="button" class="late-x" data-act="late" data-key="${esc(lateKey(state.exam, ctx.timing, p.taskIndex, day.date))}" aria-label="Do not stay late for ${esc(name)} on ${fmtShort(day.date)}" title="Do not stay late here">×</button>`
         : "";
       add(`t${p.taskIndex}${p.late ? " late" : ""}`, p.late ? `${name} (late)` : name, p.start, p.end, x, p.late ? `${name}, late stay` : name);
     });
@@ -903,21 +947,43 @@ function renderLane(ctx, day, pct) {
 
 function renderMarked(days) {
   const inRange = new Set(days.map((d) => d.date));
+  const examTasks = scenarioTasks("standard");
+  const lateItems = state.blockedLate
+    .map((key) => ({ key, parsed: parseLateKey(key) }))
+    .filter((x) => x.parsed && x.parsed.exam === state.exam)
+    .map(({ key, parsed }) => ({
+      date: parsed.date,
+      kind: "late",
+      key,
+      taskName: examTasks[parsed.taskIndex]?.name || `Task ${parsed.taskIndex + 1}`,
+    }));
+
   const items = [
     ...state.closed.map((date) => ({ date, kind: "closed" })),
     ...state.presentations.map((date) => ({ date, kind: "pres" })),
-  ].sort((a, b) => a.date.localeCompare(b.date));
+    ...lateItems,
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
 
-  els.markedHint.hidden = false;
   els.marked.innerHTML = items
-    .map(
-      (it) => `
-      <li class="${inRange.has(it.date) ? "" : "out"}" ${inRange.has(it.date) ? "" : 'title="Outside the current plan dates"'}>
-        <span class="tag ${it.kind}">${it.kind === "closed" ? "Closed" : "Pres."}</span>
+    .map((it) => {
+      const out = !inRange.has(it.date);
+      if (it.kind === "late") {
+        return `
+        <li class="${out ? "out" : ""}" ${out ? 'title="Outside the current plan dates"' : ""}>
+          <span class="tag late">No late</span>
+          ${fmtLong(it.date)} · ${esc(it.taskName)}
+          <button type="button" class="x" data-kind="late" data-key="${esc(it.key)}" aria-label="Allow late stay for ${esc(it.taskName)} on ${fmtLong(it.date)}" title="Allow late stay again">×</button>
+        </li>`;
+      }
+      const kindLabel = it.kind === "closed" ? "Closed" : "Pres.";
+      const ariaKind = it.kind === "closed" ? "closed day" : "presentation day";
+      return `
+      <li class="${out ? "out" : ""}" ${out ? 'title="Outside the current plan dates"' : ""}>
+        <span class="tag ${it.kind}">${kindLabel}</span>
         ${fmtLong(it.date)}
-        <button type="button" class="x" data-kind="${it.kind}" data-date="${it.date}" aria-label="Remove">×</button>
-      </li>`,
-    )
+        <button type="button" class="x" data-kind="${it.kind}" data-date="${it.date}" aria-label="Remove ${ariaKind} ${fmtLong(it.date)}">×</button>
+      </li>`;
+    })
     .join("");
 }
 
@@ -928,10 +994,12 @@ function buildReport() {
   const exam = EXAMS[state.exam];
   const notes = [];
   if (state.view === "both") notes.push("Standard and Extra start each task together. A new task begins only after both groups finish the previous task.");
-  const closed = days.filter((d) => d.isClosed);
+  const closed = days.filter((d) => d.weeklyOn && d.isClosed);
   if (closed.length) notes.push(`Closed: ${closed.map((d) => fmtLong(d.date)).join(", ")}`);
-  const pres = days.filter((d) => d.isPresentation);
-  if (pres.length) notes.push(`Presentation days: ${pres.map((d) => fmtLong(d.date)).join(", ")} (${exam.presentationMinutes} minutes each)`);
+  const scheduledPres = [...new Set(ctxs.flatMap((c) => c.presentations.map((p) => p.dayIndex)))].sort((a, b) => a - b).map((i) => days[i]);
+  if (scheduledPres.length) notes.push(`Presentation days: ${scheduledPres.map((d) => fmtLong(d.date)).join(", ")} (${exam.presentationMinutes} minutes each)`);
+  const warnings = collectWarnings(ctxs, days);
+  warnings.forEach((w) => notes.push(`Warning: ${w}`));
 
   const sections = ctxs.map((c) => {
     const rows = [
@@ -989,7 +1057,7 @@ function buildReport() {
 }
 
 function downloadWord() {
-  const blob = new Blob([`﻿${buildReport()}`], { type: "application/msword" });
+  const blob = new Blob([`\ufeff${buildReport()}`], { type: "application/msword" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -1007,7 +1075,6 @@ function bindEvents() {
     const b = e.target.closest("button");
     if (!b || b.dataset.value === state.exam) return;
     state.exam = b.dataset.value;
-    state.blockedLate = [];
     renderSidebar();
     render();
   });
@@ -1037,10 +1104,18 @@ function bindEvents() {
     if (!row) return;
     const w = state.weekly[Number(row.dataset.i)];
     const f = e.target.dataset.f;
-    if (f === "on") w.on = e.target.checked;
-    else if (isTime(e.target.value)) w[f] = e.target.value;
-    else return;
-    renderWeeklyInputs();
+    if (f === "on") {
+      w.on = e.target.checked;
+      row.querySelectorAll('input[type="time"]').forEach((inp) => {
+        inp.disabled = !w.on;
+      });
+    } else if (isTime(e.target.value)) {
+      w[f] = e.target.value;
+    } else {
+      e.target.value = w[f];
+      return;
+    }
+    row.classList.toggle("bad", w.on && toMin(w.end) <= toMin(w.start));
     render();
   });
 
@@ -1053,11 +1128,23 @@ function bindEvents() {
       t.name = e.target.value;
     } else {
       const hours = Number(e.target.value);
-      if (e.target.value === "" || !Number.isFinite(hours) || hours < 0) return;
+      if (e.target.value === "" || !Number.isFinite(hours) || hours < 0 || hours > 100) return;
       t.minutes = Math.round(hours * 60);
       row.querySelector("[data-extra]").textContent = fmtDur(extraMinutes(t.minutes, EXAMS[state.exam].exempt[i]));
     }
     render();
+  });
+
+  els.tasks.addEventListener("change", (e) => {
+    if (e.target.dataset.f !== "hours") return;
+    const row = e.target.closest(".task-row");
+    if (!row) return;
+    const i = Number(row.dataset.i);
+    const t = state.tasks[state.exam][i];
+    const hours = Number(e.target.value);
+    if (e.target.value === "" || !Number.isFinite(hours) || hours < 0 || hours > 100) {
+      e.target.value = fmtHoursInput(t.minutes);
+    }
   });
 
   $("#reset-tasks").addEventListener("click", () => {
@@ -1085,8 +1172,12 @@ function bindEvents() {
   els.marked.addEventListener("click", (e) => {
     const b = e.target.closest(".x");
     if (!b) return;
-    const list = b.dataset.kind === "closed" ? "closed" : "presentations";
-    state[list] = state[list].filter((d) => d !== b.dataset.date);
+    if (b.dataset.kind === "late") {
+      state.blockedLate = state.blockedLate.filter((k) => k !== b.dataset.key);
+    } else {
+      const list = b.dataset.kind === "closed" ? "closed" : "presentations";
+      state[list] = state[list].filter((d) => d !== b.dataset.date);
+    }
     render();
   });
 
@@ -1123,10 +1214,12 @@ function fmtHoursInput(t) {
   return String(Number((t / 60).toFixed(2)));
 }
 function isTime(v) {
-  return typeof v === "string" && /^\d{2}:\d{2}$/.test(v);
+  return typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 }
 function isIsoDate(v) {
-  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T12:00:00`).getTime());
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = parseDate(v);
+  return !Number.isNaN(d.getTime()) && isoDate(d) === v;
 }
 function parseDate(s) {
   return new Date(`${s}T12:00:00`);
